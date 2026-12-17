@@ -231,6 +231,7 @@ class EventsBuffer:
         # Store all event types (WorkflowRunOutputEvent, RunOutputEvent, TeamRunOutputEvent)
         self.events: Dict[str, List[Union[WorkflowRunOutputEvent, RunOutputEvent, TeamRunOutputEvent]]] = {}
         self._next_index: Dict[str, int] = {}  # monotonic event index counter per run
+        self.writer_generations: Dict[str, int] = {}
         self.run_metadata: Dict[str, Dict[str, Any]] = {}  # {run_id: {status, last_updated, etc}}
         self.max_events_per_run = max_events_per_run
         self.cleanup_interval = cleanup_interval
@@ -405,9 +406,11 @@ class EventsBuffer:
             del self.events[run_id]
         # A paused run can be continued later under the same id: its monotonic
         # index survives the reclaim, so the continuation's event indices keep
-        # ascending past every index a client has already seen.
+        # ascending past every index a client has already seen. Keep its
+        # writer generation too so that older attempts remain fenced out.
         if (self.run_metadata.get(run_id) or {}).get("status") != RunStatus.paused:
             self._next_index.pop(run_id, None)
+            self.writer_generations.pop(run_id, None)
         if run_id in self.run_metadata:
             del self.run_metadata[run_id]
         log_debug(f"Cleaned up event buffer for run {run_id}")

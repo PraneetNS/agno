@@ -87,6 +87,24 @@ class TestInMemoryGenerationFence:
         await mem_stream.cleanup_run("r1")
         assert await mem_stream.add_event("r1", make_event("r1", "fresh"), generation=1) == 0
 
+    @pytest.mark.asyncio
+    async def test_expired_buffer_clears_generation(self, mem_stream, monkeypatch):
+        clock = [1000]
+        monkeypatch.setattr("agno.os.managers.time", lambda: clock[0])
+        await mem_stream.register_run("expired", RunStatus.running)
+        await mem_stream.begin_attempt("expired", 2)
+        await mem_stream.complete_run("expired", RunStatus.completed, generation=2)
+
+        await mem_stream.register_run("active", RunStatus.running)
+        await mem_stream.begin_attempt("active", 2)
+        clock[0] += mem_stream._buffer.cleanup_interval + 1
+        await mem_stream.register_run("recent", RunStatus.running)
+        await mem_stream.complete_run("recent", RunStatus.completed)
+
+        assert await mem_stream.get_run_status("expired") is None
+        assert await mem_stream.add_event("expired", make_event("expired", "fresh"), generation=1) == 0
+        assert await mem_stream.add_event("active", make_event("active", "stale"), generation=1) == -1
+
 
 # ---------------------------------------------------------------------------
 # Redis backend - Lua path on a real server
